@@ -1,0 +1,676 @@
+<title>Four-player chess</title>
+<meta name="claude:search" content="A real-time four-player chess game on a 14 by 14 cross-shaped board. Four people each take a colour (green, yellow, red, blue), move in turn, score points for captures and checkmates, and the highest score wins. Dark navy look with chunky outlined pieces. Also known as 4-player chess or four-handed chess.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;700;800;900&display=swap">
+<style>
+/* Layout: board left, table sidebar right; stacked on phones. Dark, flat, chunky outlined pieces. */
+:root {
+  --bg: #111c28;
+  --panel: #182a40;
+  --panel-2: #1f3652;
+  --line: #2b4562;
+  --fg: #eef3f8;
+  --muted: #9bb0c6;
+  --light: #ece6cb;
+  --dark: #8b9b9b;
+  --ink: #16202b;
+  --g: #9ad33f;
+  --y: #f6d65a;
+  --r: #f07463;
+  --b: #4cc4c9;
+  --dead: #7d8896;
+  --btn: #ece6cb;
+  --font: "Nunito", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font);
+  font-size: 15px;
+  line-height: 1.4;
+}
+button { font: inherit; color: inherit; }
+.app {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding-block: 14px 40px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; margin-bottom: 14px; }
+.top h1 { margin: 0; font-size: 1.5rem; font-weight: 900; letter-spacing: -0.01em; text-wrap: balance; }
+.tablebox { display: flex; align-items: center; gap: 8px; color: var(--muted); font-weight: 700; }
+.chip { background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; color: var(--fg); font-weight: 800; letter-spacing: .02em; }
+.btn {
+  appearance: none; border: 0; cursor: pointer; border-radius: 10px; padding: 9px 16px;
+  background: var(--btn); color: var(--ink); font-weight: 800;
+}
+.btn:hover:not(:disabled) { filter: brightness(1.06); }
+.btn:focus-visible, .pl:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+.btn.ghost { background: transparent; color: var(--fg); border: 2px solid var(--line); padding: 7px 14px; }
+.btn.danger { background: var(--r); }
+.banner { background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; margin-bottom: 14px; color: var(--fg); }
+
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 22px; align-items: start; }
+.boardwrap { min-width: 0; }
+.status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: 44px; margin-bottom: 10px; font-size: 1.15rem; font-weight: 800; }
+.status .dot { width: 14px; height: 14px; border-radius: 50%; background: var(--c); border: 3px solid var(--ink); box-shadow: 0 0 0 2px var(--c); flex: none; }
+.status .sub { color: var(--muted); font-weight: 700; font-size: .95rem; }
+.status .alert { background: var(--r); color: var(--ink); border-radius: 999px; padding: 2px 10px; font-size: .85rem; font-weight: 900; }
+
+.board {
+  display: grid; grid-template-columns: repeat(14, 1fr); grid-template-rows: repeat(14, 1fr);
+  aspect-ratio: 1; width: 100%; max-width: min(100%, max(320px, calc(100vh - 190px))); margin: 0 auto; user-select: none; -webkit-user-select: none;
+}
+.sq { position: relative; display: grid; place-items: center; min-width: 0; min-height: 0; }
+.sq.lt { background: var(--light); }
+.sq.dk { background: var(--dark); }
+.board.mine .sq { cursor: pointer; }
+.sq.last::before { content: ""; position: absolute; inset: 0; background: rgba(246, 214, 90, .38); }
+.sq.sel::before { content: ""; position: absolute; inset: 0; background: rgba(255, 255, 255, .55); }
+.sq.chk::before { content: ""; position: absolute; inset: 0; background: radial-gradient(circle, rgba(240, 60, 60, .95) 0 38%, rgba(240, 60, 60, 0) 72%); }
+.sq.mv::after { content: ""; position: absolute; width: 30%; height: 30%; border-radius: 50%; background: rgba(22, 32, 43, .38); }
+.sq.cap::after { content: ""; position: absolute; inset: 5%; border-radius: 50%; border: 4px solid rgba(240, 90, 70, .95); }
+.pc { position: relative; z-index: 1; width: 94%; height: 94%; pointer-events: none; }
+.c-g { color: var(--g); } .c-y { color: var(--y); } .c-r { color: var(--r); } .c-b { color: var(--b); } .c-x { color: var(--dead); }
+.pc.c-x { opacity: .8; }
+.empty-note { text-align: center; color: var(--muted); padding: 40px 0; }
+
+.side { display: grid; gap: 14px; min-width: 0; }
+.players { display: grid; gap: 8px; grid-template-columns: 1fr 1fr; }
+.pl {
+  display: grid; grid-template-columns: 38px minmax(0, 1fr); gap: 2px 10px; align-items: center; text-align: left;
+  padding: 9px 10px; border-radius: 12px; background: var(--panel); border: 2px solid var(--line); min-width: 0;
+}
+button.pl { cursor: pointer; }
+button.pl:hover { background: var(--panel-2); }
+.pl.turn { border-color: var(--c); background: var(--panel-2); }
+.pl.out { opacity: .55; }
+.pl .sw { grid-row: span 2; width: 38px; height: 38px; color: var(--c); }
+.pl .nm { font-weight: 900; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pl .meta { color: var(--muted); font-size: .82rem; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pl .meta b { color: var(--fg); font-weight: 900; }
+.controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.hint { color: var(--muted); font-size: .9rem; flex-basis: 100%; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; min-width: 0; }
+.card h2 { margin: 0 0 6px; font-size: .8rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); font-weight: 900; }
+.log { max-height: 220px; overflow: auto; display: grid; gap: 4px; font-size: .9rem; }
+.log div { display: flex; gap: 8px; align-items: baseline; }
+.log i { width: 9px; height: 9px; border-radius: 50%; background: var(--c); flex: none; transform: translateY(0); }
+.log .none { color: var(--muted); }
+details.rules summary { cursor: pointer; font-weight: 900; }
+details.rules ul { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 4px; color: var(--muted); font-size: .9rem; }
+details.rules b { color: var(--fg); }
+.toast {
+  position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+  background: var(--fg); color: var(--ink); font-weight: 800; padding: 10px 16px; border-radius: 12px;
+  max-width: calc(100vw - 32px); z-index: 20; box-shadow: 0 6px 24px rgba(0, 0, 0, .4);
+}
+.busy { opacity: .75; pointer-events: none; }
+
+@media (max-width: 860px) {
+  .layout { grid-template-columns: minmax(0, 1fr); }
+  .board { max-width: 100%; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pl, .btn { transition: background .15s, border-color .15s, filter .15s; }
+}
+
+.nameinput { appearance: none; background: var(--panel); color: var(--fg); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; width: 9.5em; font: inherit; font-weight: 700; }
+.nameinput::placeholder { color: var(--muted); }
+.nameinput:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+
+</style>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="pc-P" viewBox="0 0 100 100"><g fill="currentColor" stroke="#16202b" stroke-width="5" stroke-linejoin="round"><circle cx="50" cy="30" r="15"/><path d="M42 43H58C58 54 63 60 67 71H33C37 60 42 54 42 43Z"/><rect x="26" y="71" width="48" height="14" rx="5"/></g></symbol>
+    <symbol id="pc-R" viewBox="0 0 100 100"><g fill="currentColor" stroke="#16202b" stroke-width="5" stroke-linejoin="round"><path d="M27 20H38V29H45V20H55V29H62V20H73V44H67L70 72H30L33 44H27Z"/><rect x="23" y="72" width="54" height="14" rx="5"/></g></symbol>
+    <symbol id="pc-N" viewBox="0 0 100 100"><g fill="currentColor" stroke="#16202b" stroke-width="5" stroke-linejoin="round"><path d="M27 85C27 66 33 58 44 50C39 48 34 51 30 55L22 50C24 40 34 30 44 26L46 15L55 24C69 27 77 41 77 57C77 69 75 77 75 85Z"/></g><circle cx="53" cy="38" r="3.5" fill="#16202b"/></symbol>
+    <symbol id="pc-B" viewBox="0 0 100 100"><g fill="currentColor" stroke="#16202b" stroke-width="5" stroke-linejoin="round"><path d="M50 16C59 24 67 33 67 44C67 52 61 56 59 60H41C39 56 33 52 33 44C33 33 41 24 50 16Z"/><circle cx="50" cy="13" r="6"/><path d="M36 60H64L69 73H31Z"/><rect x="25" y="73" width="50" height="13" rx="5"/></g><path d="M50 28V44M43 36H57" stroke="#16202b" stroke-width="4.5" stroke-linecap="round" fill="none"/></symbol>
+    <symbol id="pc-Q" viewBox="0 0 100 100"><g fill="currentColor" stroke="#16202b" stroke-width="5" stroke-linejoin="round"><path d="M29 74L21 36L38 52L50 28L62 52L79 36L71 74Z"/><circle cx="21" cy="33" r="6"/><circle cx="50" cy="24" r="6"/><circle cx="79" cy="33" r="6"/><rect x="25" y="74" width="50" height="12" rx="5"/></g></symbol>
+    <symbol id="pc-K" viewBox="0 0 100 100"><g fill="currentColor" stroke="#16202b" stroke-width="5" stroke-linejoin="round"><path d="M46 8H54V16H62V24H54V34H46V24H38V16H46Z"/><path d="M30 80C27 62 36 54 37 42H63C64 54 73 62 70 80Z"/><rect x="25" y="78" width="50" height="10" rx="5"/></g></symbol>
+  </defs>
+</svg>
+<div class="app">
+  <header class="top">
+    <h1>Four-player chess</h1>
+    <div class="tablebox"><input id="nameInput" class="nameinput" type="text" maxlength="20" placeholder="Your name" autocomplete="nickname" aria-label="Your name"><span>Table</span><span class="chip" id="tableName">main</span><button class="btn ghost" id="newTable" type="button">New table</button></div>
+  </header>
+    <main class="layout">
+    <section class="boardwrap">
+      <div class="status" id="status" aria-live="polite"></div>
+      <div class="board" id="board"></div>
+    </section>
+    <aside class="side">
+      <div class="players" id="players"></div>
+      <div class="controls" id="controls"></div>
+      <div class="card"><h2>Moves</h2><div class="log" id="log"></div></div>
+      <details class="card rules">
+        <summary>How this game works</summary>
+        <ul>
+          <li><b>Turns</b> go clockwise: Green, Yellow, Red, Blue. Green is the bottom side.</li>
+          <li>Pieces move as in normal chess. There is <b>no castling and no en passant</b>. Pieces cannot jump across the empty corners.</li>
+          <li><b>Pawns</b> march toward the opposite side and become a queen (worth 1 point) on their 11th rank.</li>
+          <li>You may not leave your own king attacked by <b>any</b> opponent. A live king can never be captured.</li>
+          <li><b>Points:</b> pawn 1, knight 3, bishop 5, rook 5, queen 9. Checkmate gives 20 to the player who delivered it. A stalemated player is out and scores 20.</li>
+          <li>A player who is checkmated, stalemated or resigns is out. Their pieces turn grey and stay as obstacles that can be captured for 0 points.</li>
+          <li>The game ends when one player is left. <b>Highest score wins</b>, even if that player was knocked out.</li>
+          <li>One person can take several seats, which is handy for testing or playing together on one screen.</li>
+          <li>If a player stops moving for 90 seconds, the others can remove them.</li>
+        </ul>
+      </details>
+    </aside>
+  </main>
+  <div class="toast" id="toast" role="status" hidden></div>
+</div>
+<script>
+/* Four-player chess engine: pure functions, no DOM. */
+const Engine = (() => {
+  const N = 14;
+  const COLORS = ['g', 'y', 'r', 'b']; // clockwise turn order, starting at the bottom
+  const NAMES = { g: 'Green', y: 'Yellow', r: 'Red', b: 'Blue' };
+  const PNAMES = { P: 'pawn', N: 'knight', B: 'bishop', R: 'rook', Q: 'queen', q: 'queen', K: 'king' };
+  const VALUE = { P: 1, N: 3, B: 5, R: 5, Q: 9, q: 1, K: 0 };
+  const FWD = { g: [0, -1], y: [1, 0], r: [0, 1], b: [-1, 0] };
+  const PROMOTE_RANK = 10;
+
+  const idx = (x, y) => y * N + x;
+  const valid = (x, y) => x >= 0 && x < N && y >= 0 && y < N && !((x < 3 || x > 10) && (y < 3 || y > 10));
+  const rankOf = (c, x, y) => (c === 'g' ? 13 - y : c === 'r' ? y : c === 'y' ? x : 13 - x);
+  const isLive = (p) => p && p[0] !== 'x';
+
+  const KN = [[1, 2], [2, 1], [-1, 2], [-2, 1], [1, -2], [2, -1], [-1, -2], [-2, -1]];
+  const KG = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+  const DIAG = [[1, 1], [1, -1], [-1, 1], [-1, -1]];
+  const ORTH = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+
+  function initialBoard() {
+    const b = Array(N * N).fill('');
+    const std = ['R', 'N', 'B', 'Q', 'K', 'B', 'N', 'R'];
+    const blue = ['R', 'N', 'B', 'K', 'Q', 'B', 'N', 'R'];
+    for (let i = 0; i < 8; i++) {
+      const p = 3 + i;
+      b[idx(p, 0)] = 'r' + std[i]; b[idx(p, 1)] = 'rP';
+      b[idx(p, 13)] = 'g' + std[i]; b[idx(p, 12)] = 'gP';
+      b[idx(0, p)] = 'y' + std[i]; b[idx(1, p)] = 'yP';
+      b[idx(13, p)] = 'b' + blue[i]; b[idx(12, p)] = 'bP';
+    }
+    return b;
+  }
+
+  /* Squares a piece can move to (attack=false) or attacks (attack=true). */
+  function gen(board, i, attack) {
+    const p = board[i];
+    const c = p[0];
+    let t = p[1];
+    if (t === 'q') t = 'Q';
+    const x = i % N, y = Math.floor(i / N);
+    const out = [];
+    const takeable = (q) => q[0] !== c && !(q[1] === 'K' && q[0] !== 'x');
+    const add = (nx, ny) => {
+      if (!valid(nx, ny)) return false;
+      const j = idx(nx, ny), q = board[j];
+      if (!q) { out.push(j); return true; }
+      if (attack || takeable(q)) out.push(j);
+      return false;
+    };
+    if (t === 'P') {
+      const [fx, fy] = FWD[c];
+      const sx = -fy, sy = fx;
+      for (const s of [1, -1]) {
+        const nx = x + fx + sx * s, ny = y + fy + sy * s;
+        if (!valid(nx, ny)) continue;
+        const j = idx(nx, ny), q = board[j];
+        if (attack) out.push(j);
+        else if (q && takeable(q)) out.push(j);
+      }
+      if (!attack) {
+        const nx = x + fx, ny = y + fy;
+        if (valid(nx, ny) && !board[idx(nx, ny)]) {
+          out.push(idx(nx, ny));
+          if (rankOf(c, x, y) === 1) {
+            const mx = x + 2 * fx, my = y + 2 * fy;
+            if (valid(mx, my) && !board[idx(mx, my)]) out.push(idx(mx, my));
+          }
+        }
+      }
+    } else if (t === 'N') {
+      for (const [dx, dy] of KN) add(x + dx, y + dy);
+    } else if (t === 'K') {
+      for (const [dx, dy] of KG) add(x + dx, y + dy);
+    } else {
+      const dirs = t === 'B' ? DIAG : t === 'R' ? ORTH : DIAG.concat(ORTH);
+      for (const [dx, dy] of dirs) {
+        let nx = x + dx, ny = y + dy;
+        while (add(nx, ny)) { nx += dx; ny += dy; }
+      }
+    }
+    return out;
+  }
+
+  function applyRaw(board, from, to) {
+    const nb = board.slice();
+    let p = nb[from];
+    if (p[1] === 'P' && rankOf(p[0], to % N, Math.floor(to / N)) === PROMOTE_RANK) p = p[0] + 'q';
+    nb[to] = p;
+    nb[from] = '';
+    return nb;
+  }
+
+  const kingIdx = (board, c) => board.indexOf(c + 'K');
+
+  /* Colours with a live piece attacking square `target`, other than victim. */
+  function attackers(board, target, victim) {
+    const res = [];
+    for (let i = 0; i < board.length; i++) {
+      const p = board[i];
+      if (!p || p[0] === 'x' || p[0] === victim || res.includes(p[0])) continue;
+      if (gen(board, i, true).includes(target)) res.push(p[0]);
+    }
+    return res;
+  }
+
+  const inCheck = (board, c) => {
+    const k = kingIdx(board, c);
+    return k >= 0 && attackers(board, k, c).length > 0;
+  };
+
+  function legalFrom(board, i) {
+    const c = board[i][0];
+    const res = [];
+    for (const j of gen(board, i, false)) {
+      const nb = applyRaw(board, i, j);
+      const k = kingIdx(nb, c);
+      if (k >= 0 && attackers(nb, k, c).length === 0) res.push(j);
+    }
+    return res;
+  }
+
+  function legalMoves(board, c) {
+    const res = [];
+    for (let i = 0; i < board.length; i++) {
+      if (board[i] && board[i][0] === c) for (const j of legalFrom(board, i)) res.push([i, j]);
+    }
+    return res;
+  }
+
+  function hasLegal(board, c) {
+    for (let i = 0; i < board.length; i++) {
+      if (board[i] && board[i][0] === c && legalFrom(board, i).length) return true;
+    }
+    return false;
+  }
+
+  function newState(seats) {
+    return {
+      v: 1, rev: 0, status: 'lobby',
+      seats: seats ? { ...seats } : { g: '', y: '', r: '', b: '' },
+      board: initialBoard(), turn: 'g',
+      active: { g: true, y: true, r: true, b: true },
+      scores: { g: 0, y: 0, r: 0, b: 0 },
+      last: null, log: [], turnAt: 0, winner: null,
+    };
+  }
+
+  const clone = (s) => JSON.parse(JSON.stringify(s));
+  const countActive = (st) => COLORS.filter((c) => st.active[c]).length;
+  const nextColor = (c) => COLORS[(COLORS.indexOf(c) + 1) % 4];
+  function nextActive(st, from) {
+    let c = from;
+    for (let k = 0; k < 4; k++) { c = nextColor(c); if (st.active[c]) return c; }
+    return from;
+  }
+  function pushLog(st, c, t) {
+    st.log.push({ c, t });
+    if (st.log.length > 80) st.log.splice(0, st.log.length - 80);
+  }
+
+  function startGame(st, now) {
+    const s = newState(st.seats);
+    s.status = 'playing';
+    s.rev = st.rev;
+    s.turnAt = now;
+    pushLog(s, 'g', 'Game started. Green moves first.');
+    return s;
+  }
+
+  function eliminate(st, c) {
+    st.active[c] = false;
+    st.board = st.board.map((p) => (p && p[0] === c ? 'x' + p[1] : p));
+  }
+
+  function finish(st) {
+    st.status = 'finished';
+    const best = Math.max(...COLORS.map((c) => st.scores[c]));
+    let w = COLORS.filter((c) => st.scores[c] === best);
+    const alive = COLORS.filter((c) => st.active[c]);
+    if (w.length > 1 && alive.length === 1 && w.includes(alive[0])) w = [alive[0]];
+    st.winner = w;
+    pushLog(st, w[0], w.length > 1
+      ? 'Game over. Tie on ' + best + ' points between ' + w.map((c) => NAMES[c]).join(' and ') + '.'
+      : 'Game over. ' + NAMES[w[0]] + ' wins with ' + best + ' points.');
+  }
+
+  /* Pass the turn on from colour `from`, resolving mates and stalemates. */
+  function advance(st, from, now) {
+    for (let guard = 0; guard < 8; guard++) {
+      if (countActive(st) <= 1) { finish(st); return; }
+      const n = nextActive(st, from);
+      if (hasLegal(st.board, n)) { st.turn = n; st.turnAt = now; return; }
+      const k = kingIdx(st.board, n);
+      const att = attackers(st.board, k, n);
+      if (att.length) {
+        const by = att.includes(from) && st.active[from] ? from : att[0];
+        st.scores[by] += 20;
+        eliminate(st, n);
+        pushLog(st, n, NAMES[n] + ' is checkmated by ' + NAMES[by] + ' (+20).');
+      } else {
+        st.scores[n] += 20;
+        eliminate(st, n);
+        pushLog(st, n, NAMES[n] + ' is stalemated and out of the game (+20).');
+      }
+      from = n;
+    }
+  }
+
+  /* Returns a new state, or throws Error with a readable message. */
+  function makeMove(state, from, to, now) {
+    if (state.status !== 'playing') throw new Error('The game is not running.');
+    const c = state.turn;
+    const p = state.board[from];
+    if (!p || p[0] !== c) throw new Error('That is not your piece.');
+    if (!legalFrom(state.board, from).includes(to)) throw new Error('Illegal move.');
+    const st = clone(state);
+    const q = st.board[to];
+    let gain = 0;
+    if (q && q[0] !== 'x') gain = VALUE[q[1]] || 0;
+    const nb = applyRaw(st.board, from, to);
+    const promoted = nb[to] !== p;
+    st.board = nb;
+    st.last = { f: from, t: to };
+    st.scores[c] += gain;
+    let text = NAMES[c] + ' ' + PNAMES[p[1]];
+    if (q) {
+      text += ' takes ' + (q[0] === 'x' ? 'a dead ' : NAMES[q[0]] + ' ') + PNAMES[q[1]] + (gain ? ' (+' + gain + ')' : '');
+    }
+    if (promoted) text += ', promotes to queen';
+    pushLog(st, c, text);
+    advance(st, c, now);
+    return st;
+  }
+
+  function resign(state, c, now, reason) {
+    if (state.status !== 'playing') throw new Error('The game is not running.');
+    if (!state.active[c]) throw new Error('That player is already out.');
+    const st = clone(state);
+    const wasTurn = st.turn === c;
+    eliminate(st, c);
+    pushLog(st, c, NAMES[c] + (reason === 'idle' ? ' was removed for inactivity.' : ' resigned.'));
+    if (countActive(st) <= 1) finish(st);
+    else if (wasTurn) advance(st, c, now);
+    return st;
+  }
+
+  return {
+    N, COLORS, NAMES, PNAMES, VALUE, idx, valid, rankOf, isLive, initialBoard, gen, applyRaw,
+    kingIdx, attackers, inCheck, legalFrom, legalMoves, hasLegal, newState, startGame, makeMove,
+    resign, advance, countActive, clone,
+  };
+})();
+if (typeof module !== 'undefined') module.exports = Engine;
+
+</script>
+<script>
+(async () => {
+  const E = Engine;
+  const COLORS = E.COLORS, NAMES = E.NAMES;
+  const IDLE_MS = 90000;
+  const $ = (id) => document.getElementById(id);
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const esc = (s) => String(s).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+  const tabId = Math.random().toString(36).slice(2, 8);
+
+  /* ---------- connection to the server ---------- */
+  const store = (k, v) => {
+    try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { /* private mode */ }
+    return null;
+  };
+  let pid = store('fc-pid');
+  if (!pid || pid.length < 16) {
+    const a = new Uint8Array(16); (window.crypto || window.msCrypto).getRandomValues(a);
+    pid = Array.from(a).map((b) => b.toString(16).padStart(2, '0')).join('');
+    store('fc-pid', pid);
+  }
+  const myId = 'me', canPlay = true;
+  let myName = store('fc-name') || '';
+  const nameInput = $('nameInput');
+  nameInput.value = myName;
+  nameInput.addEventListener('input', () => { myName = nameInput.value.trim().slice(0, 20); store('fc-name', myName); });
+
+  let code = '', es = null, S = null, sel = -1, legal = [];
+  let busy = false, lastRev = -1, confirmResign = null, seenOnce = false;
+  const view = () => S || E.newState();
+  const mySeats = () => COLORS.filter((c) => view().seats[c] === myId);
+  const routeCode = () => {
+    const h = decodeURIComponent(location.hash.slice(1)).toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 24);
+    return h || 'main';
+  };
+  function toast(msg) {
+    const t = $('toast');
+    t.textContent = msg; t.hidden = false;
+    clearTimeout(toast.t);
+    toast.t = setTimeout(() => { t.hidden = true; }, 3200);
+  }
+  const who = (c) => {
+    const V = view(), u = V.seats[c];
+    if (!u) return NAMES[c];
+    if (u === myId) return 'you';
+    return (V.names && V.names[c]) || 'a player';
+  };
+
+  function openTable(c) {
+    if (es) es.close();
+    code = c; S = null; sel = -1; legal = []; lastRev = -1; confirmResign = null; seenOnce = false;
+    $('tableName').textContent = code;
+    render();
+    es = new EventSource('/api/t/' + code + '/events?pid=' + encodeURIComponent(pid));
+    es.onmessage = (ev) => {
+      let d; try { d = JSON.parse(ev.data); } catch (e) { return; }
+      seenOnce = true;
+      if (d.rev !== lastRev) { sel = -1; legal = []; confirmResign = null; }
+      lastRev = d.rev;
+      S = d;
+      render();
+    };
+    es.onerror = () => { if (!seenOnce) toast('Connecting to the table...'); };
+  }
+
+  async function sendAction(a) {
+    if (busy) return;
+    busy = true; renderBusy();
+    try {
+      const r = await fetch('/api/t/' + code + '/act', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pid, ...a }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || 'That did not go through. Try again.');
+    } catch (e) {
+      toast(e && e.message ? e.message : 'No connection. Try again.');
+    } finally {
+      busy = false; renderBusy();
+    }
+  }
+  const claimSeat = (c) => sendAction({ type: 'claim', color: c, name: myName });
+  const startGame = () => sendAction({ type: 'start' });
+  const resignSeat = (c) => sendAction({ type: 'resign', color: c });
+  const removeIdle = () => sendAction({ type: 'idle' });
+  const rematch = () => sendAction({ type: 'rematch' });
+  function doMove(from, to) {
+    const rev = S ? S.rev : -1;
+    sel = -1; legal = []; renderBoard();
+    sendAction({ type: 'move', from, to, rev });
+  }
+
+  /* ---------- rendering ---------- */
+  const rot = (x, y, k) => { for (let i = 0; i < k; i++) { const nx = 13 - y; y = x; x = nx; } return [x, y]; };
+  const SIDE_K = { g: 0, b: 1, r: 2, y: 3 };
+  function viewColor() {
+    const V = view(), mine = mySeats();
+    if (!mine.length) return 'g';
+    if (V.status === 'playing' && mine.includes(V.turn)) return V.turn;
+    return mine[0];
+  }
+  const isMyTurn = () => {
+    const V = view();
+    return !!(canPlay && S && V.status === 'playing' && V.seats[V.turn] === myId && !busy);
+  };
+
+  function renderBoard() {
+    const V = view(), board = V.board, k = SIDE_K[viewColor()];
+    const checks = new Set();
+    if (V.status === 'playing') for (const c of COLORS) if (V.active[c] && E.inCheck(board, c)) checks.add(E.kingIdx(board, c));
+    let html = '';
+    for (let i = 0; i < 196; i++) {
+      const x = i % 14, y = Math.floor(i / 14);
+      if (!E.valid(x, y)) continue;
+      const [vx, vy] = rot(x, y, k);
+      const p = board[i];
+      let cls = 'sq ' + ((vx + vy) % 2 ? 'dk' : 'lt');
+      if (V.last && (V.last.f === i || V.last.t === i)) cls += ' last';
+      if (i === sel) cls += ' sel';
+      if (checks.has(i)) cls += ' chk';
+      if (legal.includes(i)) cls += p ? ' cap' : ' mv';
+      let inner = '';
+      if (p) {
+        const t = p[1] === 'q' ? 'Q' : p[1];
+        inner = '<svg class="pc c-' + p[0] + '" viewBox="0 0 100 100"><use href="#pc-' + t + '"/></svg>';
+      }
+      html += '<div class="' + cls + '" data-i="' + i + '" style="grid-column:' + (vx + 1) + ';grid-row:' + (vy + 1) + '">' + inner + '</div>';
+    }
+    const el = $('board');
+    el.innerHTML = html;
+    el.classList.toggle('mine', isMyTurn());
+  }
+
+  function renderStatus() {
+    const V = view(), el = $('status');
+    let html = '';
+    if (V.status === 'lobby') {
+      const n = COLORS.filter((c) => V.seats[c]).length;
+      html = '<span>Pick your seat</span><span class="sub">' + n + ' of 4 seats taken</span>';
+    } else if (V.status === 'playing') {
+      const c = V.turn, mine = canPlay && V.seats[c] === myId;
+      const chk = E.inCheck(V.board, c);
+      html = '<span class="dot" style="--c:var(--' + c + ')"></span><span>' +
+        (mine ? 'Your move, ' + NAMES[c] : 'Waiting for ' + NAMES[c]) + '</span>' +
+        (chk ? '<span class="alert">CHECK</span>' : '') +
+        (!mine ? '<span class="sub">' + esc(who(c)) + '</span>' : '');
+    } else {
+      const w = V.winner || [];
+      html = '<span>' + (w.length === 1
+        ? NAMES[w[0]] + ' wins with ' + V.scores[w[0]] + ' points'
+        : 'Tie between ' + w.map((c) => NAMES[c]).join(' and ') + ' on ' + V.scores[w[0]] + ' points') + '</span>';
+    }
+    el.innerHTML = html;
+  }
+
+  function renderPlayers() {
+    const V = view(), lobby = V.status === 'lobby';
+    $('players').innerHTML = COLORS.map((c) => {
+      const u = V.seats[c], mine = !!u && u === myId;
+      const out = !lobby && !V.active[c];
+      const turn = V.status === 'playing' && V.turn === c;
+      const nm = u ? (mine ? (myName ? esc(myName) + ' (you)' : 'You') : esc((V.names && V.names[c]) || 'Player')) : 'Open seat';
+      let meta;
+      if (lobby) meta = NAMES[c] + ' · ' + (u ? (mine ? 'tap to leave' : 'taken') : (canPlay ? 'tap to sit' : 'open'));
+      else meta = NAMES[c] + ' · <b>' + V.scores[c] + '</b> pts' + (out ? ' · out' : turn ? ' · turn' : '');
+      const tag = lobby ? 'button type="button"' : 'div';
+      const end = lobby ? 'button' : 'div';
+      const dis = lobby && (!canPlay || (u && !mine)) ? ' disabled' : '';
+      return '<' + tag + ' class="pl' + (turn ? ' turn' : '') + (out ? ' out' : '') + '" data-c="' + c + '" style="--c:var(--' + c + ')"' + dis + '>' +
+        '<svg class="sw" viewBox="0 0 100 100"><use href="#pc-K"/></svg>' +
+        '<span class="nm">' + nm + '</span><span class="meta">' + meta + '</span></' + end + '>';
+    }).join('');
+  }
+
+  function renderControls() {
+    const V = view(), el = $('controls');
+    const mine = mySeats();
+    let html = '';
+    if (V.status === 'lobby') {
+      const filled = COLORS.every((c) => V.seats[c]);
+      const missing = COLORS.filter((c) => !V.seats[c]).length;
+      html += '<button class="btn" id="startBtn" type="button"' + (filled && mine.length && canPlay ? '' : ' disabled') + '>Start game</button>';
+      html += '<span class="hint">' + (filled
+        ? (mine.length ? 'Everyone is seated.' : 'Take a seat to start.')
+        : 'Waiting for ' + missing + ' more ' + (missing === 1 ? 'seat' : 'seats') + '. Anyone who opens this page can sit.') + '</span>';
+    } else if (V.status === 'playing') {
+      for (const c of mine) {
+        if (!V.active[c]) continue;
+        const armed = confirmResign === c;
+        html += '<button class="btn ' + (armed ? 'danger' : 'ghost') + '" data-resign="' + c + '" type="button">' +
+          (armed ? 'Tap again to resign ' : 'Resign ') + NAMES[c] + '</button>';
+      }
+      const t = V.turn;
+      if (canPlay && mine.length && !mine.includes(t) && Date.now() - V.turnAt >= IDLE_MS) {
+        html += '<button class="btn ghost" id="idleBtn" type="button">Remove ' + NAMES[t] + ' (no move for 90s)</button>';
+      }
+    } else if (canPlay && mine.length) {
+      html += '<button class="btn" id="rematchBtn" type="button">Rematch</button><span class="hint">Same seats, fresh board.</span>';
+    }
+    el.innerHTML = html;
+  }
+
+  function renderLog() {
+    const V = view(), el = $('log');
+    if (!V.log.length) { el.innerHTML = '<div class="none">No moves yet.</div>'; return; }
+    el.innerHTML = V.log.slice(-30).reverse().map((l) => '<div><i style="--c:var(--' + l.c + ')"></i><span>' + esc(l.t) + '</span></div>').join('');
+  }
+
+  function renderBusy() { $('board').classList.toggle('busy', busy); $('controls').classList.toggle('busy', busy); renderBoardClass(); }
+  function renderBoardClass() { $('board').classList.toggle('mine', isMyTurn()); }
+
+  function render() { renderStatus(); renderPlayers(); renderBoard(); renderControls(); renderLog(); }
+
+  /* ---------- events ---------- */
+  $('board').addEventListener('click', (e) => {
+    const sq = e.target.closest('.sq');
+    if (!sq || !isMyTurn()) return;
+    const i = +sq.dataset.i, V = view();
+    if (sel >= 0 && legal.includes(i)) { doMove(sel, i); return; }
+    const p = V.board[i];
+    if (p && p[0] === V.turn) { sel = i; legal = E.legalFrom(V.board, i); }
+    else { sel = -1; legal = []; }
+    renderBoard();
+  });
+  $('players').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-c]');
+    if (b && !b.disabled) claimSeat(b.dataset.c);
+  });
+  $('controls').addEventListener('click', (e) => {
+    const t = e.target.closest('button');
+    if (!t || t.disabled) return;
+    if (t.id === 'startBtn') startGame();
+    else if (t.id === 'idleBtn') removeIdle();
+    else if (t.id === 'rematchBtn') rematch();
+    else if (t.dataset.resign) {
+      const c = t.dataset.resign;
+      if (confirmResign === c) { confirmResign = null; resignSeat(c); }
+      else { confirmResign = c; renderControls(); setTimeout(() => { if (confirmResign === c) { confirmResign = null; renderControls(); } }, 4000); }
+    }
+  });
+  $('newTable').addEventListener('click', () => {
+    location.hash = 'table-' + Math.random().toString(36).slice(2, 8);
+  });
+  window.addEventListener('hashchange', () => { const c = routeCode(); if (c !== code) openTable(c); });
+  setInterval(() => { if (S && S.status === 'playing') renderControls(); }, 4000);
+
+  openTable(routeCode());
+  window.__fourchess = { get state() { return S; }, E };
+})();
+
+</script>
