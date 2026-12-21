@@ -110,7 +110,7 @@ const send = (res, code, obj) => {
   res.end(JSON.stringify(obj));
 };
 
-const html = fs.readFileSync(path.join(__dirname, 'public', 'index.html'));
+const html = fs.readFileSync(path.join(__dirname, '.', 'index.html'));
 
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
